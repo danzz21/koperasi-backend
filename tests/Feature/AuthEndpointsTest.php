@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -115,7 +117,9 @@ class AuthEndpointsTest extends TestCase
 
     public function test_registration_creates_pending_member_through_auth_service(): void
     {
-        $this->postJson('/api/auth/register', [
+        Storage::fake('local');
+
+        $this->post('/api/auth/register', [
             'nama_lengkap' => 'Anggota Baru',
             'email' => 'anggota-baru@example.test',
             'username' => 'anggota_baru',
@@ -123,14 +127,31 @@ class AuthEndpointsTest extends TestCase
             'password_confirmation' => 'password123',
             'nomor_ktp' => '1234567890123456',
             'nomor_hp' => '081234567890',
+            'nomor_hp_keluarga' => '081234567891',
+            'no_rek' => '1234567890',
+            'atasnama_rekening' => 'Anggota Baru',
+            'jenis_bank' => 'BCA',
+            'foto_ktp' => UploadedFile::fake()->image('ktp.jpg'),
+            'foto_diri_ktp' => UploadedFile::fake()->image('foto-diri-ktp.jpg'),
+            'foto_diri' => UploadedFile::fake()->image('foto-diri.jpg'),
         ])->assertCreated()
             ->assertJsonPath('message', 'Pendaftaran berhasil! Menunggu verifikasi admin.')
             ->assertJsonStructure(['user_id']);
 
+        $user = User::query()->where('username', 'anggota_baru')->firstOrFail();
         $this->assertDatabaseHas('users', [
+            'id' => $user->id,
             'username' => 'anggota_baru',
             'role' => 'anggota',
             'status' => 'pending',
+            'nomor_hp_keluarga' => '081234567891',
+            'no_rek' => '1234567890',
+            'atasnama_rekening' => 'Anggota Baru',
+            'jenis_bank' => 'BCA',
         ]);
+
+        Storage::disk('local')->assertExists($user->foto_ktp);
+        Storage::disk('local')->assertExists($user->foto_diri_ktp);
+        Storage::disk('local')->assertExists($user->foto_diri);
     }
 }

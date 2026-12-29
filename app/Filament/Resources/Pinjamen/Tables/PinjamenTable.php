@@ -6,6 +6,7 @@ use App\Models\Pinjaman;
 use App\Services\PendingApprovalActions;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
@@ -124,6 +125,9 @@ class PinjamenTable
                 EditAction::make()
                     ->label('Edit')
                     ->icon('heroicon-m-pencil-square'),
+                DeleteAction::make()
+                    ->label('Hapus')
+                    ->requiresConfirmation(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

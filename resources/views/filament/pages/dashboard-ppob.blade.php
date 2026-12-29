@@ -169,6 +169,38 @@
         </p>
     </div>
 
+    <section class="ks-panel" style="margin-bottom:1.25rem;border-color:#a7f3d0;">
+        <form wire:submit="savePaymentFees">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:1rem;">
+                <div>
+                    <h3 style="margin:0;font-size:.95rem;font-weight:800;color:#111827;">Biaya Admin per Metode Pembayaran</h3>
+                    <p style="margin:.25rem 0 0;font-size:.72rem;color:#6b7280;">Biaya ditambahkan pada pembayaran PPOB dan payment gateway. Saldo E-Wallet internal tidak dikenakan biaya ini; perubahan berlaku untuk transaksi baru.</p>
+                </div>
+                <x-filament::button type="submit" icon="heroicon-o-check">Simpan Biaya</x-filament::button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.75rem;">
+                @foreach ($paymentFeeMethods as $method => $label)
+                    <label style="display:block;padding:.75rem;border:1px solid #e5e7eb;border-radius:.75rem;background:#f9fafb;">
+                        <span style="display:block;margin-bottom:.4rem;font-size:.72rem;font-weight:700;color:#374151;">{{ $label }}</span>
+                        <span style="display:flex;align-items:center;gap:.5rem;">
+                            <span style="font-size:.75rem;color:#6b7280;">{{ $method === 'qris' ? '%' : 'Rp' }}</span>
+                            <input type="number"
+                                min="{{ $method === 'qris' ? '0.70' : ($method === 'gopay' || $method === 'dana' ? '0' : '4000') }}"
+                                max="{{ $method === 'qris' ? '100' : '1000000' }}"
+                                step="{{ $method === 'qris' ? '0.01' : '1' }}"
+                                wire:model="paymentFees.{{ $method }}"
+                                style="width:100%;padding:.5rem .65rem;border:1px solid #d1d5db;border-radius:.5rem;background:#fff;color:#111827;"
+                                required>
+                        </span>
+                        @error('paymentFees.'.$method)
+                            <span style="display:block;margin-top:.3rem;font-size:.65rem;color:#e11d48;">{{ $message }}</span>
+                        @enderror
+                    </label>
+                @endforeach
+            </div>
+        </form>
+    </section>
+
     {{-- 6 STAT CARDS PPOB --}}
     <div class="ks-grid6">
 
@@ -395,6 +427,9 @@
                         <th>No. Tujuan</th>
                         <th style="text-align:right;">Nominal / Harga</th>
                         <th>Metode</th>
+                        <th style="text-align:right;">Margin Produk</th>
+                        <th style="text-align:right;">Biaya Admin</th>
+                        <th style="text-align:right;">Keuntungan</th>
                         <th>Status</th>
                         <th>Tanggal</th>
                     </tr>
@@ -432,6 +467,15 @@
                         </td>
                         <td style="font-size:.68rem;text-transform:capitalize;color:#4b5563;">
                             {{ str_replace('_', ' ', $tx->payment_method ?: 'Saldo Anggota') }}
+                        </td>
+                        <td style="text-align:right;font-weight:700;color:#047857;">
+                            Rp {{ number_format((float) $tx->margin_produk, 0, ',', '.') }}
+                        </td>
+                        <td style="text-align:right;font-weight:700;color:#b45309;">
+                            Rp {{ number_format((float) $tx->biaya_admin, 0, ',', '.') }}
+                        </td>
+                        <td style="text-align:right;font-weight:900;color:#059669;">
+                            Rp {{ number_format((float) $tx->margin_produk + (float) $tx->biaya_admin, 0, ',', '.') }}
                         </td>
                         <td>
                             <span class="ks-badge-status {{ $badgeCls }}">

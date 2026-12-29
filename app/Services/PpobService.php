@@ -10,7 +10,11 @@ class PpobService
 {
     public const EWALLET = 'ewallet';
 
-    public function __construct(private readonly EwalletService $ewallet) {}
+    public function __construct(
+        private readonly EwalletService $ewallet,
+        private readonly PaymentGatewayFeeService $fees,
+        private readonly AccountingLedgerService $ledger,
+    ) {}
 
     /**
      * @return array{riwayat: mixed, total_bulan: int}
@@ -54,7 +58,9 @@ class PpobService
         $memberId = (int) $user->id;
         $referenceId = 'PPOB-'.now()->format('ymdHis').'-'.strtoupper(substr(uniqid(), -4));
         $orderId = 'PPOB-'.now()->format('ymd').'-'.strtoupper(substr(uniqid(), -6));
-        $adminFee = str_contains($data['payment_method'], '_va') ? 4000 : 0;
+        $adminFee = $data['payment_method'] === self::EWALLET
+            ? 0
+            : $this->fees->feeForAmount($data['payment_method'], $product['harga']);
         $total = $product['harga'] + $adminFee;
         $paymentCode = $data['payment_method'] === self::EWALLET
             ? 'EWALLET-'.strtoupper(substr($referenceId, -6))
@@ -80,7 +86,7 @@ class PpobService
                 $paymentStatus,
             ) {
                 if ($payWithWallet) {
-                    $this->ewallet->bayar($memberId, $total, 'PPOB: '.$product['nama'], $referenceId);
+                    $this->ewallet->bayar($memberId, $total, 'PPOB: '.$product['nama']);
                 }
 
                 DB::table('ppob_transaksi')->insert([
@@ -119,6 +125,23 @@ class PpobService
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                if ($payWithWallet) {
+                    $this->ledger->post(
+                        'ppob_purchase',
+                        $referenceId,
+                        'Pembelian PPOB: '.$product['nama'],
+                        array_values(array_filter([
+                            ['account' => '2100', 'debit' => $total],
+                            ['account' => '1000', 'credit' => $product['nominal']],
+                            $product['harga'] > $product['nominal']
+                                ? ['account' => '4200', 'credit' => $product['harga'] - $product['nominal']]
+                                : null,
+                        ])),
+                        now()->toDateString(),
+                        $memberId,
+                    );
+                }
             });
         } catch (InsufficientBalanceException $exception) {
             return [
@@ -174,38 +197,62 @@ class PpobService
      */
     public function simulatePayment(User $user, string $orderId): array
     {
-        $payment = DB::table('payment_gateway_transaksi')
-            ->where('order_id', $orderId)->where('id_anggota', $user->id)->first();
+        return DB::transaction(function () use ($user, $orderId): array {
+            $payment = DB::table('payment_gateway_transaksi')
+                ->where('order_id', $orderId)->where('id_anggota', $user->id)
+                ->lockForUpdate()->first();
 
-        if (! $payment || $payment->status !== 'pending') {
-            return ['status' => 422, 'payload' => ['success' => false, 'message' => 'Transaksi tidak valid.']];
-        }
+            if (! $payment || $payment->status !== 'pending') {
+                return ['status' => 422, 'payload' => ['success' => false, 'message' => 'Transaksi tidak valid.']];
+            }
 
-        DB::table('payment_gateway_transaksi')->where('order_id', $orderId)->update([
-            'status' => 'paid',
-            'paid_at' => now(),
-            'updated_at' => now(),
-        ]);
-        DB::table('ppob_transaksi')->where('id_transaksi', $payment->ref_id)->update([
-            'status' => 'success',
-            'keterangan' => 'Pembayaran berhasil via simulasi',
-            'updated_at' => now(),
-        ]);
+            $transaction = DB::table('ppob_transaksi')->where('id_transaksi', $payment->ref_id)->first();
+            if (! $transaction || $transaction->status !== 'pending') {
+                return ['status' => 422, 'payload' => ['success' => false, 'message' => 'Transaksi PPOB tidak tersedia atau sudah diproses.']];
+            }
 
-        $transaction = DB::table('ppob_transaksi')->find($payment->ref_id);
-        $tokenCode = '';
-        if ($transaction && $transaction->jenis_produk === 'token_listrik') {
-            $tokenCode = implode('-', str_split(rand(10000000, 99999999).rand(10000000, 99999999), 4));
-        }
+            DB::table('payment_gateway_transaksi')->where('id', $payment->id)->update([
+                'status' => 'paid',
+                'paid_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::table('ppob_transaksi')->where('id_transaksi', $payment->ref_id)->update([
+                'status' => 'success',
+                'keterangan' => 'Pembayaran berhasil via simulasi',
+                'updated_at' => now(),
+            ]);
 
-        return [
-            'status' => 200,
-            'payload' => [
-                'success' => true,
-                'message' => 'Pembayaran berhasil!',
-                'token_kode' => $tokenCode,
-            ],
-        ];
+            $margin = max((float) $transaction->harga - (float) $transaction->nominal, 0);
+            $this->ledger->post(
+                'ppob_payment_gateway',
+                $payment->id,
+                'Pembayaran PPOB: '.$transaction->nama_produk,
+                array_values(array_filter([
+                    ['account' => '1000', 'debit' => (float) $payment->total_bayar],
+                    ['account' => '1000', 'credit' => (float) $transaction->nominal],
+                    $margin > 0 ? ['account' => '4200', 'credit' => $margin] : null,
+                    (float) $payment->biaya_admin > 0
+                        ? ['account' => '4300', 'credit' => (float) $payment->biaya_admin]
+                        : null,
+                ])),
+                now()->toDateString(),
+                (int) $user->id,
+            );
+
+            $tokenCode = '';
+            if ($transaction->jenis_produk === 'token_listrik') {
+                $tokenCode = implode('-', str_split(rand(10000000, 99999999).rand(10000000, 99999999), 4));
+            }
+
+            return [
+                'status' => 200,
+                'payload' => [
+                    'success' => true,
+                    'message' => 'Pembayaran berhasil!',
+                    'token_kode' => $tokenCode,
+                ],
+            ];
+        });
     }
 
     public function history(User $user)

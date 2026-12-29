@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\PaymentGatewayFeeService;
 use App\Services\PaymentGatewayService;
 use Illuminate\Http\Request;
 
@@ -52,6 +53,11 @@ class PaymentGatewayController extends Controller
             ['kode' => 'gopay', 'nama' => 'GoPay'],
             ['kode' => 'dana', 'nama' => 'DANA'],
         ]]);
+    }
+
+    public function fees(PaymentGatewayFeeService $fees)
+    {
+        return response()->json(['data' => $fees->all()]);
     }
 
     private function create(Request $request, string $jenis)

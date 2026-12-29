@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Simpanans\Pages;
 
 use App\Filament\Resources\Simpanans\SimpananResource;
+use App\Models\Simpanan;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +18,27 @@ class ListSimpanans extends ListRecords
     }
 
     public function getTitle(): string { return ''; }
+
+    public function deleteSimpanan(int $id): void
+    {
+        $saving = Simpanan::query()->find($id);
+
+        if (! $saving) {
+            Notification::make()
+                ->danger()
+                ->title('Simpanan tidak ditemukan')
+                ->send();
+
+            return;
+        }
+
+        $saving->delete();
+
+        Notification::make()
+            ->success()
+            ->title('Simpanan berhasil dihapus')
+            ->send();
+    }
 
     public function getViewData(): array
     {

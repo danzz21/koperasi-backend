@@ -124,6 +124,7 @@ class PendingApprovalsTest extends TestCase
         $this->assertSame('aktif', $anggota->fresh()->status);
         $this->assertNotNull($anggota->fresh()->profile_completed_at);
 
+        $this->anggota = null;
         $lain = $this->pendingAnggota();
         $this->assertTrue(PendingApprovalActions::reject(PendingApprovalActions::ANGGOTA, $lain));
         $this->assertSame('nonaktif', $lain->fresh()->status);
@@ -131,6 +132,13 @@ class PendingApprovalsTest extends TestCase
 
     public function test_approve_and_reject_simpanan(): void
     {
+        Simpanan::create([
+            'id_anggota' => $this->pendingAnggota()->id,
+            'jenis' => 'pokok',
+            'nominal' => 500000,
+            'bunga' => 0,
+            'status' => 'aktif',
+        ]);
         $sukarela = $this->pendingSimpanan('sukarela');
         PendingApprovalActions::approve(PendingApprovalActions::SUKARELA, $sukarela);
         $this->assertSame('aktif', $sukarela->fresh()->status);

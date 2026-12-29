@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Exceptions\InsufficientBalanceException;
 use App\Exceptions\InsufficientSavingsException;
 use App\Models\EwalletTransaction;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class EwalletApiService
 {
@@ -18,6 +20,7 @@ class EwalletApiService
     public function __construct(
         private readonly EwalletService $ewallet,
         private readonly MidtransService $midtrans,
+        private readonly SimpananPokokPlanService $pokokPlans,
     ) {}
 
     /**
@@ -45,9 +48,20 @@ class EwalletApiService
             'topup_pending' => $history->where('tipe', 'topup')->where('status', 'pending')->count(),
             'riwayat_singkat' => $shortHistory,
             'total_topup' => (float) DB::table('ewallet_transactions')->where('id_anggota', $id)
-                ->whereIn('tipe', ['topup', 'pindah'])->where('status', 'sukses')->sum('nominal'),
+                ->where('tipe', 'topup')
+                ->where('status', 'sukses')->sum('nominal'),
+            'total_pindah_simpanan' => (float) DB::table('ewallet_transactions')->where('id_anggota', $id)
+                ->where('tipe', 'pindah')
+                ->where('status', 'sukses')->sum('nominal'),
+            'total_transfer_masuk' => (float) DB::table('ewallet_transactions')->where('id_anggota', $id)
+                ->where('tipe', 'transfer_masuk')
+                ->where('status', 'sukses')->sum('nominal'),
+            'total_pengembalian' => (float) DB::table('ewallet_transactions')->where('id_anggota', $id)
+                ->where('tipe', 'pengembalian')
+                ->where('status', 'sukses')->sum('nominal'),
             'total_pembayaran' => (float) DB::table('ewallet_transactions')->where('id_anggota', $id)
-                ->where('tipe', 'bayar')->where('status', 'sukses')->sum('nominal'),
+                ->whereIn('tipe', ['bayar', 'bayar_cicilan', 'setor_simpanan', 'transfer_keluar', 'pencairan'])
+                ->where('status', 'sukses')->sum('nominal'),
             'simpanan_tersedia' => $this->availableSavings($id),
             'gateway_aktif' => $this->midtrans->isConfigured(),
             'auto_approve' => (bool) config('services.topup.auto_approve_manual', false),
@@ -220,13 +234,145 @@ class EwalletApiService
         $query = EwalletTransaction::query()->where('id_anggota', (int) $user->id)
             ->orderByDesc('created_at')->limit(100);
 
-        if (in_array($type, ['topup', 'bayar', 'pindah'], true)) {
+        if (in_array($type, [
+            'topup', 'bayar', 'pindah', 'bayar_cicilan', 'setor_simpanan',
+            'transfer_masuk', 'transfer_keluar', 'pencairan', 'pengembalian',
+        ], true)) {
             $query->where('tipe', $type);
         }
 
         return [
             'saldo' => $this->ewallet->saldo((int) $user->id),
             'riwayat' => $query->get(),
+        ];
+    }
+
+    /**
+     * @param  array{penerima: string, nominal: int, request_key: string}  $data
+     * @return array{status: int, payload: array<string, mixed>}
+     */
+    public function transferToMember(User $sender, array $data): array
+    {
+        $identifier = trim($data['penerima']);
+        $recipients = User::query()->where('role', 'anggota')->where('status', 'aktif')
+            ->where(function ($query) use ($identifier) {
+                $query->where('username', $identifier)->orWhere('nomor_hp', $identifier);
+            })->limit(2)->get();
+
+        if ($recipients->count() !== 1) {
+            throw ValidationException::withMessages([
+                'penerima' => $recipients->isEmpty()
+                    ? 'Anggota aktif tidak ditemukan.'
+                    : 'Nomor HP digunakan oleh lebih dari satu akun. Gunakan username penerima.',
+            ]);
+        }
+
+        try {
+            $transaction = $this->ewallet->transferToMember(
+                $sender,
+                $recipients->first(),
+                (int) $data['nominal'],
+                $data['request_key'],
+            );
+        } catch (InsufficientBalanceException $exception) {
+            return [
+                'status' => 422,
+                'payload' => [
+                    'message' => 'Saldo E-Wallet tidak cukup untuk transfer.',
+                    'saldo' => $exception->saldo,
+                    'dibutuhkan' => $exception->dibutuhkan,
+                    'kurang' => $exception->dibutuhkan - $exception->saldo,
+                ],
+            ];
+        }
+
+        return [
+            'status' => 201,
+            'payload' => [
+                'message' => 'Transfer saldo berhasil.',
+                'data' => [
+                    'nominal' => (float) $transaction->nominal,
+                    'penerima' => $transaction->counterparty?->nama_lengkap,
+                    'saldo' => $this->ewallet->saldo((int) $sender->id),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @return array{status: int, payload: array<string, mixed>}
+     */
+    public function paySavings(User $user, int $amount, string $jenis): array
+    {
+        $minimum = $jenis === 'sukarela' ? 5000 : 10000;
+        if ($amount < $minimum) {
+            throw ValidationException::withMessages([
+                'nominal' => 'Setoran minimum Simpanan '.ucfirst($jenis).' adalah Rp '.number_format($minimum, 0, ',', '.').'.',
+            ]);
+        }
+
+        $planContribution = null;
+        if ($jenis === 'pokok') {
+            $planContribution = $this->pokokPlans->nextContribution($user);
+            if ($amount !== $planContribution['nominal']) {
+                throw ValidationException::withMessages([
+                    'nominal' => 'Nominal harus sesuai cicilan Simpanan Pokok berdasarkan tenor.',
+                ]);
+            }
+        } else {
+            $this->pokokPlans->assertOtherSavingsUnlocked($user, $jenis);
+        }
+
+        try {
+            $transaction = $this->ewallet->setorSimpanan($user, $amount, $jenis, $planContribution);
+        } catch (InsufficientBalanceException $exception) {
+            return [
+                'status' => 422,
+                'payload' => [
+                    'message' => 'Saldo E-Wallet tidak cukup untuk setoran.',
+                    'saldo' => $exception->saldo,
+                    'dibutuhkan' => $exception->dibutuhkan,
+                    'kurang' => $exception->dibutuhkan - $exception->saldo,
+                ],
+            ];
+        }
+
+        return [
+            'status' => 201,
+            'payload' => [
+                'message' => 'Setoran simpanan berhasil dari saldo E-Wallet.',
+                'data' => $transaction,
+                'saldo' => $this->ewallet->saldo((int) $user->id),
+            ],
+        ];
+    }
+
+    /**
+     * @return array{status: int, payload: array<string, mixed>}
+     */
+    public function payInstallment(User $user, int $installmentId): array
+    {
+        try {
+            $transaction = $this->ewallet->bayarCicilan($user, $installmentId);
+        } catch (InsufficientBalanceException $exception) {
+            return [
+                'status' => 422,
+                'payload' => [
+                    'message' => 'Saldo E-Wallet tidak cukup untuk membayar cicilan.',
+                    'saldo' => $exception->saldo,
+                    'dibutuhkan' => $exception->dibutuhkan,
+                    'kurang' => $exception->dibutuhkan - $exception->saldo,
+                ],
+            ];
+        }
+
+        return [
+            'status' => 201,
+            'payload' => [
+                'message' => 'Pembayaran cicilan berhasil dari saldo E-Wallet.',
+                'data' => $transaction,
+                'saldo' => $this->ewallet->saldo((int) $user->id),
+            ],
         ];
     }
 

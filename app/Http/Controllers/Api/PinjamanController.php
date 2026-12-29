@@ -25,7 +25,7 @@ class PinjamanController extends Controller
             'tenor' => 'required|integer|min:1|max:60',
             'keterangan' => 'nullable|string|max:1000',
         ]);
-        $id = $this->pinjaman->submit($request->user(), $data);
+        $id = $this->pinjaman->submit($request->user(), $data); 
 
         return response()->json(['message' => 'Pengajuan pinjaman berhasil dikirim.', 'id' => $id, 'data' => ['id_pengajuan' => $id, 'status' => 'pending']], 201);
     }

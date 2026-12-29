@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SimpananService
 {
+    public function __construct(private readonly SimpananPokokPlanService $pokokPlans) {}
+
     /**
      * @return array<string, mixed>
      */
@@ -20,11 +23,12 @@ class SimpananService
         return [
             'anggota' => $user,
             'tenor' => null,
-            'show_tenor_modal' => false,
+            'pokok_plan' => $this->pokokPlans->summary($user),
             'data' => [
                 'sim_pokok' => $summary->get('pokok', 0),
                 'sim_wajib' => $summary->get('wajib', 0),
                 'sim_sukarela' => $summary->get('sukarela', 0),
+                'pokok_plan' => $this->pokokPlans->summary($user),
                 'target_wajib' => 100000,
                 'bunga_sukarela' => 0,
                 'tgl_sim_pokok' => optional($rows->firstWhere('jenis', 'pokok'))->created_at,
@@ -45,11 +49,24 @@ class SimpananService
         return $tenor;
     }
 
+    public function createPokokPlan(User $user, int $tenor): array
+    {
+        return $this->pokokPlans->createPlan($user, $tenor);
+    }
+
     /**
      * @param  array{jumlah: int|float|string, keterangan?: string|null}  $data
      */
     public function store(User $user, string $jenis, array $data): bool
     {
+        if ($jenis === 'pokok') {
+            throw ValidationException::withMessages([
+                'simpanan_pokok' => 'Simpanan Pokok dibayar melalui rencana cicilan Rp500.000. Pilih tenor terlebih dahulu.',
+            ]);
+        }
+
+        $this->pokokPlans->assertOtherSavingsUnlocked($user, $jenis);
+
         $pendingWithdrawal = DB::table('withdrawal_requests')
             ->where('id_anggota', $user->id)
             ->whereIn('status', ['pending', 'disetujui'])

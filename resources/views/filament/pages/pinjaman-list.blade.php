@@ -175,7 +175,8 @@
                                onmouseover="this.style.background='#1d4ed8';" onmouseout="this.style.background='#2563eb';">
                                 👁️ Detail
                             </a>
-                            <button onclick="if(confirm('Hapus data pinjaman ini?')) alert('Fitur hapus segera diimplementasikan')"
+                            <button wire:confirm="Hapus data pinjaman ini beserta angsurannya? Tindakan ini tidak dapat dibatalkan."
+                                wire:click="deletePinjaman({{ $p->id }})"
                                 style="padding:.3rem .65rem;background:#dc2626;color:#fff;border:none;border-radius:.45rem;font-size:.72rem;font-weight:700;cursor:pointer;transition:background .15s;white-space:nowrap;"
                                 onmouseover="this.style.background='#b91c1c';" onmouseout="this.style.background='#dc2626';">
                                 🗑️ Hapus

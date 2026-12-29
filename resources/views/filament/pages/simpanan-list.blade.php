@@ -216,7 +216,8 @@
                                onmouseover="this.style.background='#1d4ed8';" onmouseout="this.style.background='#2563eb';">
                                 👁️ Detail
                             </a>
-                            <button onclick="if(confirm('Hapus simpanan ini?')) window.location='{{ route('filament.admin.resources.simpanans.index') }}?delete={{ $row->id }}'"
+                            <button wire:confirm="Hapus simpanan ini? Tindakan ini tidak dapat dibatalkan."
+                                wire:click="deleteSimpanan({{ $row->id }})"
                                 style="padding:.3rem .7rem;background:#dc2626;color:#fff;border:none;border-radius:.45rem;font-size:.72rem;font-weight:700;cursor:pointer;transition:background .15s;display:inline-flex;align-items:center;gap:.25rem;"
                                 onmouseover="this.style.background='#b91c1c';" onmouseout="this.style.background='#dc2626';">
                                 🗑️ Hapus

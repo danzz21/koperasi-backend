@@ -11,43 +11,41 @@ class FinancialReportService
      */
     public function annual(int $year): array
     {
-        $marginMurabahah = (float) DB::table('pinjamen')
-            ->whereIn('status', ['aktif', 'lunas'])
-            ->sum(DB::raw('angsuran * 0.10'));
-        $shuMudharabah = (float) DB::table('pinjamen')
-            ->where('tipe', 'mudharabah')
-            ->whereIn('status', ['aktif', 'lunas'])
-            ->sum(DB::raw('angsuran * 0.60'));
-        $ppobIncome = (float) DB::table('ppob_transaksi')
-            ->where('status', 'success')
-            ->whereYear('created_at', $year)
-            ->sum(DB::raw('harga - nominal'));
-        $totalIncome = $marginMurabahah + $shuMudharabah + $ppobIncome;
-        $operationalExpenses = 2400000;
-        $netIncome = $totalIncome - $operationalExpenses;
-        $totalSavings = (float) DB::table('simpanans')->where('status', 'aktif')->sum('nominal');
-        $receivables = (float) DB::table('pinjamen')->where('status', 'aktif')->sum('sisa_pinjaman');
-        $cash = max($totalSavings - $receivables, 0) + $netIncome;
-        $totalAssets = $cash + $receivables;
-        $equity = $totalAssets - $totalSavings;
+        $accounting = app(AccountingLedgerService::class)->annual($year);
+        $accountBalance = function (string $code) use ($accounting): float {
+            $account = collect($accounting['aktiva'])
+                ->concat($accounting['pasiva'])
+                ->concat($accounting['ekuitas'])
+                ->concat($accounting['pendapatan'])
+                ->concat($accounting['beban'])
+                ->firstWhere('kode', $code);
+
+            return (float) ($account['saldo'] ?? 0);
+        };
+        $totalIncome = $accounting['total_pendapatan'];
+        $operationalExpenses = $accounting['total_beban'];
+        $netIncome = $accounting['shu'];
 
         return [
             'tahun' => $year,
             'laba_rugi' => [
-                'margin_murabahah' => $marginMurabahah,
-                'shu_mudharabah' => $shuMudharabah,
-                'pendapatan_ppob' => $ppobIncome,
+                'margin_murabahah' => $accountBalance('4000'),
+                'shu_mudharabah' => $accountBalance('4100'),
+                'pendapatan_ppob' => $accountBalance('4200'),
+                'pendapatan_biaya_gateway' => $accountBalance('4300'),
                 'total_pendapatan' => $totalIncome,
                 'beban_operasional' => $operationalExpenses,
                 'laba_bersih' => $netIncome,
             ],
             'neraca' => [
-                'kas' => $cash,
-                'piutang' => $receivables,
-                'total_aset' => $totalAssets,
-                'kewajiban' => $totalSavings,
-                'ekuitas' => $equity,
+                'kas' => $accountBalance('1000'),
+                'piutang' => $accountBalance('1100'),
+                'total_aset' => $accounting['total_aktiva'],
+                'kewajiban' => (float) $accounting['pasiva']->sum('saldo'),
+                'ekuitas' => (float) $accounting['ekuitas']->sum('saldo') + $accounting['laba_ditahan'],
+                'selisih' => $accounting['selisih_neraca'],
             ],
+            'akuntansi' => $accounting,
             'simpanan_per_jenis' => DB::table('simpanans')->where('status', 'aktif')
                 ->select('jenis', DB::raw('SUM(nominal) as total'), DB::raw('COUNT(*) as jumlah'))
                 ->groupBy('jenis')->get(),
@@ -67,18 +65,23 @@ class FinancialReportService
      */
     public function daily(string $date): array
     {
-        $income = (float) DB::table('transaksi')->where('tipe', 'kredit')->whereDate('tanggal', $date)->sum('jumlah');
-        $expenses = (float) DB::table('transaksi')->where('tipe', 'debet')->whereDate('tanggal', $date)->sum('jumlah');
+        $rows = DB::table('akuntansi')->whereDate('tanggal', $date)
+            ->select('kelompok_akun')
+            ->selectRaw('SUM(debit) as debit, SUM(kredit) as kredit, COUNT(DISTINCT journal_id) as journals')
+            ->groupBy('kelompok_akun')->get()->keyBy('kelompok_akun');
+        $income = (float) ($rows['pendapatan']->kredit ?? 0) - (float) ($rows['pendapatan']->debit ?? 0);
+        $expenses = (float) ($rows['beban']->debit ?? 0) - (float) ($rows['beban']->kredit ?? 0);
 
         return [
             'tanggal' => $date,
             'total_masuk' => $income,
             'total_keluar' => $expenses,
             'selisih' => $income - $expenses,
-            'jumlah_transaksi' => DB::table('transaksi')->whereDate('tanggal', $date)->count(),
-            'rincian' => DB::table('transaksi')->whereDate('tanggal', $date)
-                ->select('jenis', 'tipe', DB::raw('SUM(jumlah) as total'), DB::raw('COUNT(*) as jumlah_transaksi'))
-                ->groupBy('jenis', 'tipe')->get(),
+            'jumlah_transaksi' => DB::table('akuntansi')->whereDate('tanggal', $date)->distinct('journal_id')->count('journal_id'),
+            'rincian' => DB::table('akuntansi')->whereDate('tanggal', $date)
+                ->select('kelompok_akun')
+                ->selectRaw('SUM(debit) as debit, SUM(kredit) as kredit, COUNT(DISTINCT journal_id) as jumlah_transaksi')
+                ->groupBy('kelompok_akun')->get(),
         ];
     }
 }

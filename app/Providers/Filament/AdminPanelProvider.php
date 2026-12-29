@@ -2,9 +2,11 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\AccountingJournal;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\DashboardPpob;
 use App\Filament\Pages\LaporanAnalisis;
+use App\Filament\Pages\PaymentGateway;
 use App\Filament\Pages\PendingAnggota;
 use App\Filament\Pages\PendingPembayaran;
 use App\Filament\Pages\PendingPinjaman;
@@ -13,6 +15,7 @@ use App\Filament\Pages\PendingSimpananWajib;
 use App\Filament\Pages\PendingSukarela;
 use App\Filament\Pages\PendingWithdrawalRequests;
 use App\Filament\Pages\TransaksiUmum;
+use App\Filament\Pages\Settings;
 use App\Filament\Resources\Akads\AkadResource;
 use App\Filament\Resources\Cicilans\CicilanResource;
 use App\Filament\Resources\Pembayarans\PembayaranResource;
@@ -61,6 +64,9 @@ class AdminPanelProvider extends PanelProvider
                 Dashboard::class,
                 TransaksiUmum::class,
                 DashboardPpob::class,
+                PaymentGateway::class,
+                Settings::class,
+                AccountingJournal::class,
                 LaporanAnalisis::class,
                 PendingAnggota::class,
                 PendingSukarela::class,

@@ -106,7 +106,31 @@ class PendingApprovalActions
             return false;
         }
 
-        $saved = (bool) $record->update(['status' => 'aktif']);
+        $saved = DB::transaction(function () use ($record): bool {
+            $saving = Simpanan::query()->lockForUpdate()->findOrFail($record->getKey());
+            if ($saving->status !== 'tidak_aktif') {
+                return false;
+            }
+            if ($saving->jenis !== 'pokok') {
+                app(SimpananPokokPlanService::class)->assertOtherSavingsUnlocked($saving->anggota, $saving->jenis);
+            }
+
+            $saving->update(['status' => 'aktif']);
+            app(SimpananPokokPlanService::class)->registerContribution($saving);
+            app(AccountingLedgerService::class)->post(
+                'manual_simpanan',
+                $saving->id,
+                'Setoran Simpanan '.ucfirst($saving->jenis),
+                [
+                    ['account' => '1000', 'debit' => (float) $saving->nominal],
+                    ['account' => '2000', 'credit' => (float) $saving->nominal],
+                ],
+                now()->toDateString(),
+                auth()->id() === null ? null : (int) auth()->id(),
+            );
+
+            return true;
+        });
 
         if ($saved && $record instanceof Simpanan) {
             MemberNotifier::send($record->anggota, 'Setoran simpanan diverifikasi', 'Setoran simpanan Anda telah diverifikasi dan ditambahkan ke saldo.', 'simpanan.approved', '/anggota/simpanan');
@@ -150,24 +174,7 @@ class PendingApprovalActions
             $loan->cicilan_ke = 0;
             $loan->save();
 
-            $totalCents = (int) round((float) $loan->nominal * 100);
-            $baseCents = intdiv($totalCents, (int) $loan->tenor);
-            $remainder = $totalCents % (int) $loan->tenor;
-            $startDate = now();
-
-            for ($i = 1; $i <= (int) $loan->tenor; $i++) {
-                $cents = $baseCents + ($i <= $remainder ? 1 : 0);
-                DB::table('cicilans')->insert([
-                    'id_pinjaman' => $loan->id,
-                    'id_anggota' => $loan->id_anggota,
-                    'cicilan_ke' => $i,
-                    'nominal' => $cents / 100,
-                    'tgl_tempo' => $startDate->copy()->addMonthsNoOverflow($i)->toDateString(),
-                    'status' => 'belumbayar',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
+            app(LoanInstallmentScheduleService::class)->ensureForLoan($loan, now());
 
             MemberNotifier::send(
                 $loan->anggota,
@@ -210,6 +217,17 @@ class PendingApprovalActions
                 'status' => 'aktif',
                 'tgl_cair' => now()->toDateString(),
             ]);
+            app(AccountingLedgerService::class)->post(
+                'pinjaman_disbursement',
+                $lockedLoan->id,
+                'Pencairan pinjaman anggota',
+                [
+                    ['account' => '1100', 'debit' => (float) $lockedLoan->nominal],
+                    ['account' => '1000', 'credit' => (float) $lockedLoan->nominal],
+                ],
+                now()->toDateString(),
+                auth()->id() === null ? null : (int) auth()->id(),
+            );
 
             MemberNotifier::send(
                 $lockedLoan->anggota,
@@ -241,6 +259,17 @@ class PendingApprovalActions
 
             if ($payment->id_cicilan) {
                 InstallmentSettlement::settle((int) $payment->id_cicilan);
+                app(AccountingLedgerService::class)->post(
+                    'manual_cicilan_payment',
+                    $payment->id,
+                    'Pembayaran cicilan manual',
+                    [
+                        ['account' => '1000', 'debit' => (float) $payment->nominal],
+                        ['account' => '1100', 'credit' => (float) $payment->nominal],
+                    ],
+                    now()->toDateString(),
+                    auth()->id() === null ? null : (int) auth()->id(),
+                );
             }
 
             return true;

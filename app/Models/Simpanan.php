@@ -8,6 +8,8 @@ class Simpanan extends Model
 {
     protected $fillable = [
         'id_anggota',
+        'pokok_plan_id',
+        'pokok_cicilan_ke',
         'jenis',
         'nominal',
         'bunga',

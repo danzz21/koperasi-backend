@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\PendingAnggota;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\PendingAnggota;
 use App\Filament\Pages\PendingPembayaran;
 use App\Filament\Pages\PendingPinjaman;
 use App\Filament\Pages\PendingSimpananPokok;
 use App\Filament\Pages\PendingSukarela;
+use App\Filament\Resources\Pinjamen\Pages\ListPinjamen;
+use App\Models\Pinjaman;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -35,12 +37,12 @@ class PendingApprovalPagesTest extends TestCase
     private function pendingAnggota(): User
     {
         return User::factory()->create([
-            'role'          => 'anggota',
-            'status'        => 'pending',
+            'role' => 'anggota',
+            'status' => 'pending',
             'jenis_kelamin' => 'L',
-            'tgl_lahir'     => '1995-01-01',
-            'pekerjaan'     => 'Karyawan',
-            'alamat'        => 'Jl. Contoh No. 1',
+            'tgl_lahir' => '1995-01-01',
+            'pekerjaan' => 'Karyawan',
+            'alamat' => 'Jl. Contoh No. 1',
         ]);
     }
 
@@ -76,6 +78,57 @@ class PendingApprovalPagesTest extends TestCase
         foreach ([PendingSukarela::class, PendingSimpananPokok::class, PendingPinjaman::class, PendingPembayaran::class] as $page) {
             Livewire::test($page)->assertSuccessful();
         }
+    }
+
+    public function test_pending_loan_page_shows_member_and_application_details(): void
+    {
+        $this->loginAsAdmin();
+        $member = $this->pendingAnggota();
+        $member->update(['nomor_hp' => '081234567890']);
+        $loan = Pinjaman::create([
+            'id_anggota' => $member->id,
+            'tipe' => 'murabahah',
+            'nominal' => 2500000,
+            'sisa_pinjaman' => 2500000,
+            'tenor' => 10,
+            'bunga_per_bulan' => 1.5,
+            'angsuran' => 250000,
+            'status' => 'pending',
+            'keterangan' => 'Biaya pendidikan anak',
+        ]);
+
+        Livewire::test(PendingPinjaman::class)
+            ->assertSuccessful()
+            ->assertCanSeeTableRecords([$loan])
+            ->assertSee($member->email)
+            ->assertSee('081234567890')
+            ->assertSee('Biaya pendidikan anak')
+            ->assertTableActionExists('approve')
+            ->assertTableActionExists('reject');
+    }
+
+    public function test_admin_can_delete_loan_from_management_page(): void
+    {
+        $this->loginAsAdmin();
+        $member = $this->pendingAnggota();
+        $member->update(['status' => 'aktif']);
+        $loan = Pinjaman::create([
+            'id_anggota' => $member->id,
+            'tipe' => 'murabahah',
+            'nominal' => 2500000,
+            'sisa_pinjaman' => 2500000,
+            'tenor' => 10,
+            'bunga_per_bulan' => 1.5,
+            'angsuran' => 250000,
+            'status' => 'aktif',
+        ]);
+
+        Livewire::test(ListPinjamen::class)
+            ->assertSuccessful()
+            ->call('deletePinjaman', $loan->id)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseMissing('pinjamen', ['id' => $loan->id]);
     }
 
     public function test_dashboard_renders_with_pending_links(): void

@@ -37,17 +37,21 @@ class AuthController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'nama_lengkap' => 'required|string|max:100',
-            'email' => 'required|email|unique:users,email',
+            'email' => 'required|email|max:255|unique:users,email',
             'username' => 'required|string|unique:users,username|min:4|max:30',
             'password' => 'required|string|min:8|confirmed',
-            'nomor_ktp' => 'required|string|size:16|unique:users,nomor_ktp',
-            'nomor_hp' => 'required|string|max:15',
+            'nomor_ktp' => 'required|string|digits:16|unique:users,nomor_ktp',
+            'nomor_hp' => 'required|string|max:20',
+            'nomor_hp_keluarga' => 'nullable|string|max:20',
             'jenis_kelamin' => 'nullable|string|in:L,P',
             'pekerjaan' => 'nullable|string|max:100',
             'alamat' => 'nullable|string|max:500',
-            'no_rek' => 'nullable|string|max:30',
-            'atasnama_rekening' => 'nullable|string|max:100',
-            'jenis_bank' => 'nullable|string|max:50',
+            'no_rek' => 'required|string|max:30',
+            'atasnama_rekening' => 'required|string|max:100',
+            'jenis_bank' => 'required|string|max:50',
+            'foto_ktp' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'foto_diri_ktp' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'foto_diri' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
 
         if ($validator->fails()) {

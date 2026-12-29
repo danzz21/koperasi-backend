@@ -2,11 +2,15 @@
 
 namespace App\Services;
 
+use App\Models\Pinjaman;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class CicilanService
 {
+    public function __construct(private readonly LoanInstallmentScheduleService $schedules) {}
+
     /**
      * @return array<string, mixed>
      */
@@ -15,9 +19,26 @@ class CicilanService
         $loans = DB::table('pinjamen')->where('id_anggota', $user->id)->get();
         $payments = DB::table('pembayarans')->where('id_anggota', $user->id)
             ->orderByDesc('created_at')->get();
-        $schedule = DB::table('cicilans')->where('id_anggota', $user->id)
-            ->orderBy('cicilan_ke')->get();
         $activeLoans = $loans->where('status', 'aktif');
+
+        foreach ($activeLoans as $loan) {
+            $this->schedules->ensureForLoan(
+                Pinjaman::query()->findOrFail($loan->id),
+                Carbon::parse($loan->tgl_cair ?? $loan->tgl_persetujuan ?? $loan->created_at ?? now()),
+            );
+        }
+
+        $schedule = DB::table('cicilans')
+            ->join('pinjamen', 'pinjamen.id', '=', 'cicilans.id_pinjaman')
+            ->where('cicilans.id_anggota', $user->id)
+            ->orderBy('cicilans.cicilan_ke')
+            ->select([
+                'cicilans.*',
+                'pinjamen.tipe as tipe_pinjaman',
+                'pinjamen.nominal as total_pinjaman',
+                'pinjamen.sisa_pinjaman',
+            ])
+            ->get();
 
         return [
             'anggota' => $user,

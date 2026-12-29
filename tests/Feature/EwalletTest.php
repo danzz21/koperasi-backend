@@ -3,11 +3,17 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\DashboardPpob;
+use App\Filament\Resources\Simpanans\Pages\ListSimpanans;
+use App\Models\Cicilan;
+use App\Models\EwalletPayout;
 use App\Models\EwalletTransaction;
+use App\Models\Pinjaman;
 use App\Models\Simpanan;
+use App\Models\SystemConfig;
+use App\Models\User;
+use App\Services\PaymentGatewayFeeService;
 use App\Support\EwalletService;
 use App\Support\MidtransService;
-use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
@@ -28,12 +34,12 @@ class EwalletTest extends TestCase
     private function anggota(): User
     {
         return User::factory()->create([
-            'role'          => 'anggota',
-            'status'        => 'aktif',
+            'role' => 'anggota',
+            'status' => 'aktif',
             'jenis_kelamin' => 'L',
-            'tgl_lahir'     => '1995-01-01',
-            'pekerjaan'     => 'Karyawan',
-            'alamat'        => 'Jl. Contoh No. 1',
+            'tgl_lahir' => '1995-01-01',
+            'pekerjaan' => 'Karyawan',
+            'alamat' => 'Jl. Contoh No. 1',
         ]);
     }
 
@@ -127,9 +133,9 @@ class EwalletTest extends TestCase
         $before = DB::table('ewallets')->where('id_anggota', $user->id)->value('saldo');
 
         $response = $this->postJson('/api/anggota/ppob/order', [
-            'kode_produk'   => 'TSEL10',   // harga 11.000
-            'jenis_produk'  => 'pulsa',
-            'nomor_tujuan'  => '081234567890',
+            'kode_produk' => 'TSEL10',   // harga 11.000
+            'jenis_produk' => 'pulsa',
+            'nomor_tujuan' => '081234567890',
             'payment_method' => 'ewallet',
         ])->assertCreated();
 
@@ -161,9 +167,9 @@ class EwalletTest extends TestCase
         $jumlahAwal = DB::table('ppob_transaksi')->where('id_anggota', $user->id)->count();
 
         $this->postJson('/api/anggota/ppob/order', [
-            'kode_produk'   => 'TSEL50',   // harga 52.000 > saldo
-            'jenis_produk'  => 'pulsa',
-            'nomor_tujuan'  => '081234567890',
+            'kode_produk' => 'TSEL50',   // harga 52.000 > saldo
+            'jenis_produk' => 'pulsa',
+            'nomor_tujuan' => '081234567890',
             'payment_method' => 'ewallet',
         ])
             ->assertUnprocessable()
@@ -203,8 +209,8 @@ class EwalletTest extends TestCase
 
     public function test_admin_menyetujui_topup_dari_dashboard(): void
     {
-        $user  = $this->anggota();
-        $trx   = app(EwalletService::class)->buatPermintaanTopup($user->id, 120000, 'transfer');
+        $user = $this->anggota();
+        $trx = app(EwalletService::class)->buatPermintaanTopup($user->id, 120000, 'transfer');
         $admin = User::factory()->admin()->create();
         $this->actingAs($admin);
 
@@ -221,7 +227,7 @@ class EwalletTest extends TestCase
     public function test_tombol_setujui_dari_dashboard_berfungsi(): void
     {
         $user = $this->anggota();
-        $trx  = app(EwalletService::class)->buatPermintaanTopup($user->id, 80000, 'transfer_bsi');
+        $trx = app(EwalletService::class)->buatPermintaanTopup($user->id, 80000, 'transfer_bsi');
 
         $this->actingAs(User::factory()->admin()->create());
         Filament::setCurrentPanel('admin');
@@ -234,6 +240,23 @@ class EwalletTest extends TestCase
 
         $this->assertSame('sukses', $trx->fresh()->status);
         $this->assertSame(80000.0, (float) app(EwalletService::class)->saldo($user->id));
+    }
+
+    public function test_admin_can_save_gateway_fees_per_method_from_ppob_dashboard(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        Filament::setCurrentPanel('admin');
+
+        Livewire::test(DashboardPpob::class)
+            ->assertSee('Biaya Admin per Metode Pembayaran')
+            ->set('paymentFees.bca_va', 4500)
+            ->set('paymentFees.qris', 1.25)
+            ->call('savePaymentFees')
+            ->assertHasNoErrors();
+
+        $fees = app(PaymentGatewayFeeService::class);
+        $this->assertSame(4500, $fees->fee('bca_va'));
+        $this->assertSame(1.25, $fees->fee('qris'));
     }
 
     public function test_halaman_dashboard_ppob_render_punya_http(): void
@@ -249,16 +272,67 @@ class EwalletTest extends TestCase
         $response->assertSee('Tracking E-Wallet');
     }
 
+    public function test_halaman_pengaturan_dan_payment_gateway_render_punya_http(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get('/admin/pengaturan')
+            ->assertSuccessful()
+            ->assertSee('Backup Data');
+
+        $this->get('/admin/payment-gateway')
+            ->assertSuccessful()
+            ->assertSee('Biaya per Metode Pembayaran')
+            ->assertSee('0,70');
+    }
+
+    public function test_biaya_bawaan_xendit_tidak_bisa_diturunkan(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        Filament::setCurrentPanel('admin');
+
+        Livewire::test(DashboardPpob::class)
+            ->set('paymentFees.bca_va', 3999)
+            ->set('paymentFees.qris', 0.69)
+            ->call('savePaymentFees')
+            ->assertHasErrors([
+                'paymentFees.bca_va',
+                'paymentFees.qris',
+            ]);
+    }
+
+    public function test_admin_dapat_menghapus_simpanan_dari_halaman_manajemen(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $member = User::factory()->create();
+        $saving = Simpanan::create([
+            'id_anggota' => $member->id,
+            'jenis' => 'sukarela',
+            'nominal' => 125000,
+            'bunga' => 0,
+            'status' => 'aktif',
+        ]);
+
+        $this->actingAs($admin);
+        Filament::setCurrentPanel('admin');
+
+        Livewire::test(ListSimpanans::class)
+            ->call('deleteSimpanan', $saving->id)
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseMissing('simpanans', ['id' => $saving->id]);
+    }
+
     /* ─────────────────── Topup dari simpanan sendiri (instan) ─────────────────── */
 
     private function simpanan(User $user, string $jenis, float $nominal): Simpanan
     {
         return Simpanan::create([
             'id_anggota' => $user->id,
-            'jenis'     => $jenis,
-            'nominal'   => $nominal,
-            'bunga'     => 0,
-            'status'    => 'aktif',
+            'jenis' => $jenis,
+            'nominal' => $nominal,
+            'bunga' => 0,
+            'status' => 'aktif',
         ]);
     }
 
@@ -307,6 +381,179 @@ class EwalletTest extends TestCase
         $this->assertSame(0.0, (float) app(EwalletService::class)->saldo($user->id));
     }
 
+    public function test_anggota_dapat_membayar_setoran_simpanan_dari_ewallet(): void
+    {
+        $user = $this->anggota();
+        $this->simpanan($user, 'pokok', 500000);
+        $this->isiSaldo($user, 100000);
+        Sanctum::actingAs($user, ['*']);
+
+        $this->postJson('/api/anggota/ewallet/bayar-simpanan', [
+            'jenis' => 'sukarela',
+            'nominal' => 25000,
+        ])->assertCreated()
+            ->assertJsonPath('saldo', 75000);
+
+        $this->assertSame(75000.0, (float) app(EwalletService::class)->saldo($user->id));
+        $this->assertSame(25000.0, $this->simpananTersedia($user, 'sukarela'));
+        $this->getJson('/api/anggota/ewallet')
+            ->assertJsonPath('data.total_topup', 100000)
+            ->assertJsonPath('data.total_pembayaran', 25000);
+    }
+
+    public function test_anggota_dapat_membayar_cicilan_dari_ewallet(): void
+    {
+        $user = $this->anggota();
+        $loan = Pinjaman::query()->create([
+            'id_anggota' => $user->id,
+            'tipe' => 'qard',
+            'nominal' => 50000,
+            'sisa_pinjaman' => 50000,
+            'tenor' => 1,
+            'angsuran' => 50000,
+            'status' => 'aktif',
+        ]);
+        $installment = Cicilan::query()->create([
+            'id_pinjaman' => $loan->id,
+            'id_anggota' => $user->id,
+            'cicilan_ke' => 1,
+            'nominal' => 50000,
+            'tgl_tempo' => now()->toDateString(),
+            'status' => 'belumbayar',
+        ]);
+        $this->isiSaldo($user, 100000);
+        Sanctum::actingAs($user, ['*']);
+
+        $this->postJson('/api/anggota/ewallet/bayar-cicilan', [
+            'id_cicilan' => $installment->id,
+        ])->assertCreated()
+            ->assertJsonPath('saldo', 50000);
+
+        $this->assertSame('terbayar', $installment->fresh()->status);
+        $this->assertSame('lunas', $loan->fresh()->status);
+        $this->assertDatabaseHas('pembayarans', [
+            'id_cicilan' => $installment->id,
+            'nominal' => 50000,
+            'metode' => 'e-wallet',
+            'status' => 'selesai',
+        ]);
+        $this->assertSame(50000.0, (float) app(EwalletService::class)->saldo($user->id));
+    }
+
+    public function test_transfer_anggota_masuk_bukan_topup(): void
+    {
+        $sender = $this->anggota();
+        $recipient = $this->anggota();
+        $this->isiSaldo($sender, 100000);
+        Sanctum::actingAs($sender, ['*']);
+
+        $this->postJson('/api/anggota/ewallet/transfer', [
+            'penerima' => $recipient->username,
+            'nominal' => 20000,
+            'request_key' => '3a6bc825-1552-41a2-93a6-68f75bfc701c',
+        ])->assertCreated();
+
+        $this->assertSame(80000.0, (float) app(EwalletService::class)->saldo($sender->id));
+        $this->assertSame(20000.0, (float) app(EwalletService::class)->saldo($recipient->id));
+
+        Sanctum::actingAs($recipient, ['*']);
+        $this->getJson('/api/anggota/ewallet')
+            ->assertJsonPath('data.total_topup', 0)
+            ->assertJsonPath('data.total_transfer_masuk', 20000);
+    }
+
+    public function test_payout_gagal_mengembalikan_saldo_dan_dicatat_terpisah(): void
+    {
+        config([
+            'services.xendit.enabled' => true,
+            'services.xendit.secret_key' => 'test-secret',
+            'services.xendit.webhook_token' => 'test-callback',
+            'services.xendit.api_url' => 'https://api.xendit.co',
+        ]);
+        SystemConfig::setValue('ewallet_payout_fee', 2500);
+        Http::fake([
+            '*' => Http::response(['payout_id' => 'payout-test-1', 'status' => 'ACCEPTED'], 201),
+        ]);
+
+        $user = $this->anggota();
+        $this->isiSaldo($user, 100000);
+        Sanctum::actingAs($user, ['*']);
+
+        $this->postJson('/api/anggota/ewallet/payout', [
+            'nominal' => 10000,
+            'channel_code' => 'bank_bca',
+            'account_number' => '1234567890',
+            'account_holder_name' => 'Nama Anggota',
+            'request_key' => '14f23a30-91a6-438e-965b-9a9fc82241fc',
+        ])->assertCreated()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.saldo', 87500);
+
+        $payout = EwalletPayout::query()->firstOrFail();
+        $this->postJson('/api/payment/xendit/payout-notify', [
+            'event' => 'payout.failed',
+            'data' => [
+                'reference_id' => $payout->reference_id,
+                'status' => 'FAILED',
+                'failure_code' => 'INVALID_DESTINATION',
+            ],
+        ], ['x-callback-token' => 'test-callback'])->assertOk();
+
+        $this->assertSame(100000.0, (float) app(EwalletService::class)->saldo($user->id));
+        $this->assertSame('gagal', $payout->fresh()->status);
+        $this->assertSame(12500.0, (float) EwalletTransaction::query()
+            ->where('id_anggota', $user->id)->where('tipe', 'pengembalian')->value('nominal'));
+        $this->getJson('/api/anggota/ewallet')
+            ->assertJsonPath('data.total_topup', 100000)
+            ->assertJsonPath('data.total_pengembalian', 12500);
+    }
+
+    public function test_payout_yang_dibalik_setelah_sukses_mengembalikan_saldo_satu_kali(): void
+    {
+        config([
+            'services.xendit.enabled' => true,
+            'services.xendit.secret_key' => 'test-secret',
+            'services.xendit.webhook_token' => 'test-callback',
+            'services.xendit.api_url' => 'https://api.xendit.co',
+        ]);
+        SystemConfig::setValue('ewallet_payout_fee', 2500);
+        Http::fake([
+            '*' => Http::response(['payout_id' => 'payout-test-reversed', 'status' => 'ACCEPTED'], 201),
+        ]);
+
+        $user = $this->anggota();
+        $this->isiSaldo($user, 100000);
+        Sanctum::actingAs($user, ['*']);
+        $response = $this->postJson('/api/anggota/ewallet/payout', [
+            'nominal' => 10000,
+            'channel_code' => 'bank_bca',
+            'account_number' => '1234567890',
+            'account_holder_name' => 'Nama Anggota',
+            'request_key' => '49a975e4-344f-4dcf-9917-b0a996be53b7',
+        ])->assertCreated();
+
+        $payout = EwalletPayout::query()->firstOrFail();
+        $callback = ['x-callback-token' => 'test-callback'];
+        $this->postJson('/api/payment/xendit/payout-notify', [
+            'event' => 'v3_payout.succeeded',
+            'data' => ['reference_id' => $payout->reference_id],
+        ], $callback)->assertOk();
+        $this->assertSame('sukses', $payout->fresh()->status);
+        $this->assertSame(87500.0, (float) app(EwalletService::class)->saldo($user->id));
+
+        $reversed = [
+            'event' => 'v3_payout.reversed',
+            'data' => ['reference_id' => $payout->reference_id, 'failure_code' => 'TRANSFER_ERROR'],
+        ];
+        $this->postJson('/api/payment/xendit/payout-notify', $reversed, $callback)->assertOk();
+        $this->postJson('/api/payment/xendit/payout-notify', $reversed, $callback)->assertOk();
+
+        $this->assertSame('gagal', $payout->fresh()->status);
+        $this->assertSame(100000.0, (float) app(EwalletService::class)->saldo($user->id));
+        $this->assertSame(1, EwalletTransaction::query()
+            ->where('id_anggota', $user->id)->where('tipe', 'pengembalian')->count());
+    }
+
     private function simpananTersedia(User $user, string $jenis): float
     {
         return (float) DB::table('simpanans')
@@ -322,9 +569,9 @@ class EwalletTest extends TestCase
     private function aktifkanMidtrans(): void
     {
         config([
-            'services.midtrans.enabled'     => true,
-            'services.midtrans.server_key'  => 'SB-Mid-server-TESTKEY123',
-            'services.midtrans.api_url'     => 'https://api.sandbox.midtrans.com/v2',
+            'services.midtrans.enabled' => true,
+            'services.midtrans.server_key' => 'SB-Mid-server-TESTKEY123',
+            'services.midtrans.api_url' => 'https://api.sandbox.midtrans.com/v2',
         ]);
     }
 
@@ -333,13 +580,13 @@ class EwalletTest extends TestCase
         $key = (string) config('services.midtrans.server_key');
 
         return [
-            'order_id'           => $orderId,
+            'order_id' => $orderId,
             'transaction_status' => $status,
-            'status_code'        => $statusCode,
-            'gross_amount'       => $amount,
-            'payment_type'       => 'bank_transfer',
-            'fraud_status'       => 'accept',
-            'signature_key'      => hash('sha512', $orderId.$statusCode.$amount.$key),
+            'status_code' => $statusCode,
+            'gross_amount' => $amount,
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+            'signature_key' => hash('sha512', $orderId.$statusCode.$amount.$key),
         ];
     }
 
@@ -359,12 +606,12 @@ class EwalletTest extends TestCase
         $this->aktifkanMidtrans();
         Http::fake([
             '*' => Http::response([
-                'token'        => 'abc-token-123',
+                'token' => 'abc-token-123',
                 'redirect_url' => 'https://app.midtrans.com/snap/abc-token-123',
-                'actions'      => [
+                'actions' => [
                     ['name' => 'qr_string', 'value' => '00020101BRID1234'],
                 ],
-                'expiry_time'  => '2026-01-01 10:00:00',
+                'expiry_time' => '2026-01-01 10:00:00',
             ], 201),
         ]);
 
@@ -395,7 +642,7 @@ class EwalletTest extends TestCase
         $this->aktifkanMidtrans();
 
         $user = $this->anggota();
-        $trx  = app(EwalletService::class)->buatPermintaanTopup($user->id, 100000, 'midtrans_qris');
+        $trx = app(EwalletService::class)->buatPermintaanTopup($user->id, 100000, 'midtrans_qris');
         $trx->forceFill(['gateway' => 'midtrans'])->save();
 
         $payload = $this->notifikasi($trx->ref_id, 'capture', '200', '100000');
@@ -415,7 +662,7 @@ class EwalletTest extends TestCase
         $this->aktifkanMidtrans();
 
         $user = $this->anggota();
-        $trx  = app(EwalletService::class)->buatPermintaanTopup($user->id, 75000, 'va_bca');
+        $trx = app(EwalletService::class)->buatPermintaanTopup($user->id, 75000, 'va_bca');
         $trx->forceFill(['gateway' => 'midtrans'])->save();
 
         $this->postJson('/api/payment/midtrans/notify', $this->notifikasi($trx->ref_id, 'pending', '201', '75000'))
@@ -430,7 +677,7 @@ class EwalletTest extends TestCase
         $this->aktifkanMidtrans();
 
         $user = $this->anggota();
-        $trx  = app(EwalletService::class)->buatPermintaanTopup($user->id, 60000, 'va_bni');
+        $trx = app(EwalletService::class)->buatPermintaanTopup($user->id, 60000, 'va_bni');
         $trx->forceFill(['gateway' => 'midtrans'])->save();
 
         $this->postJson('/api/payment/midtrans/notify', $this->notifikasi($trx->ref_id, 'expire', '404', '60000'))
@@ -458,7 +705,7 @@ class EwalletTest extends TestCase
         $trx = $this->topupManual($user, 90000);
 
         $this->postJson('/api/anggota/ewallet/bukti', [
-            'id'    => $trx->id,
+            'id' => $trx->id,
             'bukti' => UploadedFile::fake()->image('bukti.jpg'),
         ])->assertOk()->assertJsonPath('status', 'pending');
 
@@ -477,7 +724,7 @@ class EwalletTest extends TestCase
         $trx = $this->topupManual($user, 120000);
 
         $this->postJson('/api/anggota/ewallet/bukti', [
-            'id'    => $trx->id,
+            'id' => $trx->id,
             'bukti' => UploadedFile::fake()->image('bukti.jpg'),
         ])
             ->assertOk()

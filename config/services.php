@@ -22,6 +22,15 @@ return [
         ],
     ],
 
+    'xendit' => [
+        'secret_key' => env('XENDIT_SECRET_KEY'),
+        'webhook_token' => env('XENDIT_PAYOUT_WEBHOOK_TOKEN'),
+        'api_url' => env('XENDIT_API_URL', 'https://api.xendit.co'),
+        'enabled' => env('XENDIT_PAYOUTS_ENABLED', false),
+        'source_of_fund' => env('XENDIT_PAYOUT_SOURCE_OF_FUND', 'BUSINESS_REVENUE'),
+        'purpose_code' => env('XENDIT_PAYOUT_PURPOSE_CODE', 'SELF'),
+    ],
+
     'digiflazz' => [
         'username' => env('DIGIFLAZZ_USERNAME'),
         'api_key' => env('DIGIFLAZZ_API_KEY'),

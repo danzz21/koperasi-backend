@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\Superadmin\FinancialReportController as SuperadminF
 use App\Http\Controllers\Api\Superadmin\SystemConfigController as SuperadminSystemConfigController;
 use App\Http\Controllers\Api\Superadmin\UserController as SuperadminUserController;
 use App\Http\Controllers\Api\WithdrawalController;
+use App\Http\Controllers\Api\XenditPayoutNotificationController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -54,6 +55,8 @@ Route::prefix('payment/midtrans')->group(function () {
     Route::post('notify', [PaymentNotificationController::class, 'midtrans'])
         ->name('payment.midtrans.notify');
 });
+Route::post('payment/xendit/payout-notify', [XenditPayoutNotificationController::class, 'handle'])
+    ->name('payment.xendit.payout.notify');
 
 // ── Authenticated Routes ────────────────────────────────────────────────────
 Route::middleware(['auth:sanctum'])->group(function () {
@@ -96,6 +99,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::prefix('simpanan')->group(function () {
             Route::get('/', [SimpananController::class, 'index']);
             Route::post('set-tenor', [SimpananController::class, 'setTenor']);
+            Route::post('pokok/plan', [SimpananController::class, 'createPokokPlan']);
             Route::post('pokok/store', [SimpananController::class, 'storePokok']);
             Route::post('wajib/store', [SimpananController::class, 'storeWajib']);
             Route::post('sukarela/store', [SimpananController::class, 'storeSukarela']);
@@ -134,6 +138,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
 
         // Payment Gateway
         Route::prefix('payment')->group(function () {
+            Route::get('fees', [PaymentGatewayController::class, 'fees']);
             Route::get('riwayat', [PaymentGatewayController::class, 'riwayat']);
             Route::get('status/{orderId}', [PaymentGatewayController::class, 'status']);
             Route::post('proses-cicilan', [PaymentGatewayController::class, 'prosesCicilan']);
@@ -152,8 +157,13 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::prefix('ewallet')->group(function () {
             Route::get('/', [EwalletController::class, 'index']);
             Route::get('riwayat', [EwalletController::class, 'riwayat']);
+            Route::get('payout-options', [EwalletController::class, 'payoutOptions']);
             Route::post('topup', [EwalletController::class, 'topup']);
             Route::post('pindah', [EwalletController::class, 'pindah']);
+            Route::post('transfer', [EwalletController::class, 'transfer']);
+            Route::post('bayar-simpanan', [EwalletController::class, 'paySavings']);
+            Route::post('bayar-cicilan', [EwalletController::class, 'payInstallment']);
+            Route::post('payout', [EwalletController::class, 'payout']);
             Route::post('bukti', [EwalletController::class, 'bukti']);
         });
     });

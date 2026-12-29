@@ -17,6 +17,7 @@ class EwalletTransaction extends Model
 
     protected $fillable = [
         'id_anggota',
+        'counterparty_id',
         'tipe',
         'status',
         'nominal',
@@ -29,12 +30,18 @@ class EwalletTransaction extends Model
         'ref_id',
         'balance_after',
         'keterangan',
+        'transfer_group',
+        'request_key',
+        'biaya_admin',
+        'created_at',
+        'updated_at',
     ];
 
     protected $casts = [
         'nominal'       => 'decimal:2',
         'balance_after' => 'decimal:2',
         'expired_at'    => 'datetime',
+        'biaya_admin'   => 'decimal:2',
     ];
 
     public function anggota(): BelongsTo
@@ -45,5 +52,10 @@ class EwalletTransaction extends Model
     public function isPending(): bool
     {
         return $this->status === 'pending';
+    }
+
+    public function counterparty(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'counterparty_id');
     }
 }

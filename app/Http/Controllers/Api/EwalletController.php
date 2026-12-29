@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\EwalletApiService;
+use App\Services\EwalletPayoutService;
 use App\Services\EwalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,7 +21,10 @@ use Illuminate\Validation\Rule;
  */
 class EwalletController extends Controller
 {
-    public function __construct(private readonly EwalletApiService $ewallet) {}
+    public function __construct(
+        private readonly EwalletApiService $ewallet,
+        private readonly EwalletPayoutService $payouts,
+    ) {}
 
     /**
      * Saldo + ringkasan e-wallet anggota.
@@ -28,6 +32,11 @@ class EwalletController extends Controller
     public function index(Request $request): JsonResponse
     {
         return response()->json(['data' => $this->ewallet->overview($request->user())]);
+    }
+
+    public function payoutOptions(): JsonResponse
+    {
+        return response()->json(['data' => $this->payouts->options()]);
     }
 
     /**
@@ -67,6 +76,57 @@ class EwalletController extends Controller
         ]);
 
         $result = $this->ewallet->transferSavings($request->user(), $validated);
+
+        return response()->json($result['payload'], $result['status']);
+    }
+
+    public function transfer(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'penerima' => 'required|string|max:100',
+            'nominal' => 'required|integer|min:10000|max:10000000',
+            'request_key' => 'required|uuid',
+        ]);
+        $result = $this->ewallet->transferToMember($request->user(), $validated);
+
+        return response()->json($result['payload'], $result['status']);
+    }
+
+    public function paySavings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'jenis' => 'required|string|in:pokok,wajib,sukarela',
+            'nominal' => 'required|integer|min:1|max:10000000',
+        ]);
+        $result = $this->ewallet->paySavings(
+            $request->user(),
+            (int) $validated['nominal'],
+            $validated['jenis'],
+        );
+
+        return response()->json($result['payload'], $result['status']);
+    }
+
+    public function payInstallment(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['id_cicilan' => 'required|integer|min:1']);
+        $result = $this->ewallet->payInstallment($request->user(), (int) $validated['id_cicilan']);
+
+        return response()->json($result['payload'], $result['status']);
+    }
+
+    public function payout(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'nominal' => 'required|integer|min:10000|max:10000000',
+            'channel_code' => 'required|string|max:40',
+            'account_number' => ['required', 'string', 'max:30', 'regex:/^[0-9]{7,20}$/'],
+            'account_holder_name' => 'required|string|max:100',
+            'request_key' => 'required|uuid',
+        ], [
+            'account_number.regex' => 'Nomor rekening atau nomor e-wallet harus berupa 7–20 digit angka.',
+        ]);
+        $result = $this->payouts->request($request->user(), $validated);
 
         return response()->json($result['payload'], $result['status']);
     }

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Simpanans\Tables;
 
 use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
@@ -82,6 +83,9 @@ class SimpanansTable
                 EditAction::make()
                     ->label('Edit')
                     ->icon('heroicon-m-pencil-square'),
+                DeleteAction::make()
+                    ->label('Hapus')
+                    ->requiresConfirmation(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

@@ -3,29 +3,38 @@
 namespace App\Filament\Pages;
 
 use App\Models\EwalletTransaction;
-use App\Models\PpobTransaksi;
 use App\Services\EwalletService;
+use App\Services\PaymentGatewayFeeService;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\DB;
 use UnitEnum;
 
 class DashboardPpob extends Page
 {
+    public array $paymentFees = [];
+
     protected static ?string $title = 'Dashboard PPOB & E-Wallet';
+
     protected static ?string $navigationLabel = 'Dashboard PPOB';
+
     protected static ?string $slug = 'dashboard-ppob';
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-bolt';
+
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-bolt';
+
     protected static ?int $navigationSort = -1;
-    protected static string | UnitEnum | null $navigationGroup = 'Menu Utama';
 
-
+    protected static string|UnitEnum|null $navigationGroup = 'Menu Utama';
 
     public function getView(): string
     {
         return 'filament.pages.dashboard-ppob';
+    }
+
+    public function mount(PaymentGatewayFeeService $fees): void
+    {
+        $this->paymentFees = $fees->all();
     }
 
     public function getViewData(): array
@@ -33,15 +42,15 @@ class DashboardPpob extends Page
         // ── 1. Stat Utama PPOB ──
         $totalTransaksi = (int) DB::table('ppob_transaksi')->count();
 
-        $totalBerhasil  = (int) DB::table('ppob_transaksi')
+        $totalBerhasil = (int) DB::table('ppob_transaksi')
             ->whereIn('status', ['sukses', 'berhasil', 'success', 'aktif'])
             ->count();
 
-        $totalPending   = (int) DB::table('ppob_transaksi')
+        $totalPending = (int) DB::table('ppob_transaksi')
             ->whereIn('status', ['pending', 'menunggu'])
             ->count();
 
-        $totalGagal     = (int) DB::table('ppob_transaksi')
+        $totalGagal = (int) DB::table('ppob_transaksi')
             ->whereIn('status', ['gagal', 'failed', 'ditolak', 'batal'])
             ->count();
 
@@ -88,33 +97,33 @@ class DashboardPpob extends Page
 
         // ── 2. Breakdown per Kategori Produk ──
         $categories = [
-            'pulsa'         => ['label' => 'Pulsa Reguler', 'icon' => 'fas fa-sim-card', 'color' => 'bg-emerald-100 text-emerald-700', 'border' => '#10b981'],
-            'paket_data'    => ['label' => 'Paket Data & Internet', 'icon' => 'fas fa-wifi', 'color' => 'bg-blue-100 text-blue-700', 'border' => '#3b82f6'],
+            'pulsa' => ['label' => 'Pulsa Reguler', 'icon' => 'fas fa-sim-card', 'color' => 'bg-emerald-100 text-emerald-700', 'border' => '#10b981'],
+            'paket_data' => ['label' => 'Paket Data & Internet', 'icon' => 'fas fa-wifi', 'color' => 'bg-blue-100 text-blue-700', 'border' => '#3b82f6'],
             'token_listrik' => ['label' => 'Token Listrik PLN', 'icon' => 'fas fa-bolt', 'color' => 'bg-amber-100 text-amber-700', 'border' => '#f59e0b'],
-            'ewallet'       => ['label' => 'Top-Up E-Wallet', 'icon' => 'fas fa-wallet', 'color' => 'bg-purple-100 text-purple-700', 'border' => '#8b5cf6'],
+            'ewallet' => ['label' => 'Top-Up E-Wallet', 'icon' => 'fas fa-wallet', 'color' => 'bg-purple-100 text-purple-700', 'border' => '#8b5cf6'],
         ];
 
         $productBreakdown = [];
         foreach ($categories as $key => $meta) {
             $totalCat = DB::table('ppob_transaksi')->where('jenis_produk', $key)->count();
             $berhasilCat = DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['sukses', 'berhasil', 'success', 'aktif'])->count();
-            $pendingCat  = DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['pending', 'menunggu'])->count();
-            $gagalCat    = DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['gagal', 'failed', 'ditolak', 'batal'])->count();
-            $omzetCat    = (float) DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['sukses', 'berhasil', 'success', 'aktif'])->sum('harga');
+            $pendingCat = DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['pending', 'menunggu'])->count();
+            $gagalCat = DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['gagal', 'failed', 'ditolak', 'batal'])->count();
+            $omzetCat = (float) DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['sukses', 'berhasil', 'success', 'aktif'])->sum('harga');
             if ($omzetCat <= 0) {
                 $omzetCat = (float) DB::table('ppob_transaksi')->where('jenis_produk', $key)->whereIn('status', ['sukses', 'berhasil', 'success', 'aktif'])->sum('nominal');
             }
 
             $productBreakdown[$key] = [
-                'label'    => $meta['label'],
-                'icon'     => $meta['icon'],
-                'color'    => $meta['color'],
-                'border'   => $meta['border'],
-                'total'    => $totalCat,
+                'label' => $meta['label'],
+                'icon' => $meta['icon'],
+                'color' => $meta['color'],
+                'border' => $meta['border'],
+                'total' => $totalCat,
                 'berhasil' => $berhasilCat,
-                'pending'  => $pendingCat,
-                'gagal'    => $gagalCat,
-                'omzet'    => $omzetCat,
+                'pending' => $pendingCat,
+                'gagal' => $gagalCat,
+                'omzet' => $omzetCat,
             ];
         }
 
@@ -128,11 +137,11 @@ class DashboardPpob extends Page
 
         // ── 4. Chart 12 Bulan (Tren PPOB) ──
         $chartLabels = [];
-        $chartTrx    = [];
-        $chartOmzet  = [];
+        $chartTrx = [];
+        $chartOmzet = [];
 
         for ($i = 11; $i >= 0; $i--) {
-            $date          = now()->startOfMonth()->subMonths($i);
+            $date = now()->startOfMonth()->subMonths($i);
             $chartLabels[] = $date->translatedFormat('M');
 
             $cTrx = DB::table('ppob_transaksi')
@@ -154,17 +163,20 @@ class DashboardPpob extends Page
                     ->sum('nominal');
             }
 
-            $chartTrx[]   = $cTrx;
+            $chartTrx[] = $cTrx;
             $chartOmzet[] = $cOmzet;
         }
 
         // ── 5. 10 Transaksi Terbaru Anggota ──
         $recentTransactions = DB::table('ppob_transaksi')
             ->leftJoin('users', 'ppob_transaksi.id_anggota', '=', 'users.id')
+            ->leftJoin('payment_gateway_transaksi', 'payment_gateway_transaksi.order_id', '=', 'ppob_transaksi.payment_ref')
             ->select(
                 'ppob_transaksi.*',
                 'users.nama_lengkap as nama_anggota',
-                'users.username as username_anggota'
+                'users.username as username_anggota',
+                DB::raw('COALESCE(payment_gateway_transaksi.biaya_admin, 0) as biaya_admin'),
+                DB::raw('GREATEST(ppob_transaksi.harga - ppob_transaksi.nominal, 0) as margin_produk')
             )
             ->orderByDesc('ppob_transaksi.created_at')
             ->limit(10)
@@ -174,14 +186,14 @@ class DashboardPpob extends Page
 
         // ── 6. E-Wallet Koperasi ──
         $ewalletStats = [
-            'total_saldo'     => (float) DB::table('ewallets')->sum('saldo'),
-            'jumlah_dompet'   => (int) DB::table('ewallets')->count(),
-            'topup_bulan'     => (float) DB::table('ewallet_transactions')
+            'total_saldo' => (float) DB::table('ewallets')->sum('saldo'),
+            'jumlah_dompet' => (int) DB::table('ewallets')->count(),
+            'topup_bulan' => (float) DB::table('ewallet_transactions')
                 ->where('tipe', 'topup')->where('status', 'sukses')
                 ->whereYear('created_at', now()->year)
                 ->whereMonth('created_at', now()->month)
                 ->sum('nominal'),
-            'topup_hari'      => (float) DB::table('ewallet_transactions')
+            'topup_hari' => (float) DB::table('ewallet_transactions')
                 ->where('tipe', 'topup')->where('status', 'sukses')
                 ->whereDate('created_at', now()->toDateString())
                 ->sum('nominal'),
@@ -190,8 +202,8 @@ class DashboardPpob extends Page
                 ->whereYear('created_at', now()->year)
                 ->whereMonth('created_at', now()->month)
                 ->sum('nominal'),
-            'pending'         => (int) EwalletTransaction::where('tipe', 'topup')->where('status', 'pending')->count(),
-            'transaksi_hari'  => (int) DB::table('ewallet_transactions')
+            'pending' => (int) EwalletTransaction::where('tipe', 'topup')->where('status', 'pending')->count(),
+            'transaksi_hari' => (int) DB::table('ewallet_transactions')
                 ->whereDate('created_at', now()->toDateString())
                 ->count(),
         ];
@@ -216,27 +228,55 @@ class DashboardPpob extends Page
             ->count();
 
         return [
-            'totalTransaksi'    => $totalTransaksi,
-            'totalBerhasil'     => $totalBerhasil,
-            'totalPending'      => $totalPending,
-            'totalGagal'        => $totalGagal,
-            'totalOmzet'        => $totalOmzet,
-            'omzetBulanIni'     => $omzetBulanIni,
-            'estimasiProfit'    => $estimasiProfit,
-            'transaksiHariIni'  => $transaksiHariIni,
-            'omzetHariIni'      => $omzetHariIni,
-            'successRate'       => $successRate,
-            'productBreakdown'  => $productBreakdown,
-            'paymentMethods'    => $paymentMethods,
-            'chartLabels'       => json_encode($chartLabels),
-            'chartTrx'          => json_encode($chartTrx),
-            'chartOmzet'        => json_encode($chartOmzet),
-            'recentTransactions'=> $recentTransactions,
-            'ewalletStats'        => $ewalletStats,
-            'ewalletPending'      => $ewalletPending,
-            'ewalletRecent'       => $ewalletRecent,
+            'totalTransaksi' => $totalTransaksi,
+            'totalBerhasil' => $totalBerhasil,
+            'totalPending' => $totalPending,
+            'totalGagal' => $totalGagal,
+            'totalOmzet' => $totalOmzet,
+            'omzetBulanIni' => $omzetBulanIni,
+            'estimasiProfit' => $estimasiProfit,
+            'transaksiHariIni' => $transaksiHariIni,
+            'omzetHariIni' => $omzetHariIni,
+            'successRate' => $successRate,
+            'productBreakdown' => $productBreakdown,
+            'paymentMethods' => $paymentMethods,
+            'chartLabels' => json_encode($chartLabels),
+            'chartTrx' => json_encode($chartTrx),
+            'chartOmzet' => json_encode($chartOmzet),
+            'recentTransactions' => $recentTransactions,
+            'ewalletStats' => $ewalletStats,
+            'ewalletPending' => $ewalletPending,
+            'ewalletRecent' => $ewalletRecent,
             'ewalletTopupHariIni' => $ewalletTopupHariIni,
+            'paymentFeeMethods' => [
+                'bca_va' => 'BCA Virtual Account',
+                'bni_va' => 'BNI Virtual Account',
+                'bri_va' => 'BRI Virtual Account',
+                'qris' => 'QRIS',
+                'gopay' => 'GoPay',
+                'dana' => 'DANA',
+            ],
         ];
+    }
+
+    public function savePaymentFees(PaymentGatewayFeeService $fees): void
+    {
+        $validated = $this->validate([
+            'paymentFees.bca_va' => 'required|integer|min:4000|max:1000000',
+            'paymentFees.bni_va' => 'required|integer|min:4000|max:1000000',
+            'paymentFees.bri_va' => 'required|integer|min:4000|max:1000000',
+            'paymentFees.qris' => 'required|numeric|min:0.70|max:100',
+            'paymentFees.gopay' => 'required|integer|min:0|max:1000000',
+            'paymentFees.dana' => 'required|integer|min:0|max:1000000',
+        ]);
+
+        $this->paymentFees = $fees->update($validated['paymentFees']);
+
+        Notification::make()
+            ->success()
+            ->title('Biaya per metode pembayaran berhasil diperbarui')
+            ->body('Biaya baru berlaku untuk transaksi berikutnya.')
+            ->send();
     }
 
     /** Setujui permintaan topup E-Wallet (dipanggil dari kartu tracking). */
@@ -259,8 +299,8 @@ class DashboardPpob extends Page
         Notification::make()
             ->success()
             ->title('Topup disetujui')
-            ->body('Saldo ' . ($trx->anggota?->nama_lengkap ?: 'anggota')
-                . ' bertambah Rp ' . number_format((float) $trx->nominal, 0, ',', '.'))
+            ->body('Saldo '.($trx->anggota?->nama_lengkap ?: 'anggota')
+                .' bertambah Rp '.number_format((float) $trx->nominal, 0, ',', '.'))
             ->send();
     }
 

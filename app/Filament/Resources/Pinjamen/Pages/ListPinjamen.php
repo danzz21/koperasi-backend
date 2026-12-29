@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Pinjamen\Pages;
 
 use App\Filament\Resources\Pinjamen\PinjamanResource;
+use App\Models\Pinjaman;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Facades\DB;
 
@@ -12,6 +14,28 @@ class ListPinjamen extends ListRecords
 
     public function getView(): string { return 'filament.pages.pinjaman-list'; }
     public function getTitle(): string { return ''; }
+
+    public function deletePinjaman(int $id): void
+    {
+        $loan = Pinjaman::query()->find($id);
+
+        if (! $loan) {
+            Notification::make()
+                ->danger()
+                ->title('Pinjaman tidak ditemukan')
+                ->send();
+
+            return;
+        }
+
+        $loan->delete();
+
+        Notification::make()
+            ->success()
+            ->title('Pinjaman berhasil dihapus')
+            ->body('Angsuran terkait pinjaman tersebut ikut dihapus.')
+            ->send();
+    }
 
     public function getViewData(): array
     {

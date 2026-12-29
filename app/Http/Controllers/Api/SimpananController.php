@@ -25,9 +25,19 @@ class SimpananController extends Controller
         ]);
     }
 
+    public function createPokokPlan(Request $request)
+    {
+        $data = $request->validate(['tenor' => 'required|integer|in:1,2,3,5,10']);
+        $plan = $this->simpanan->createPokokPlan($request->user(), (int) $data['tenor']);
+
+        return response()->json(['message' => 'Rencana Simpanan Pokok tersimpan.', 'data' => $plan], 201);
+    }
+
     public function storePokok(Request $request)
     {
-        return $this->store($request, 'pokok', 10000);
+        return response()->json([
+            'message' => 'Simpanan Pokok hanya dapat dibayar melalui rencana cicilan Rp500.000.',
+        ], 422);
     }
 
     public function storeWajib(Request $request)
